@@ -622,7 +622,7 @@ class StorageManager {
     }
 
     isValidPhone(phone) {
-        const phoneRegex = /^[\+]?[1-9][\d\s\-\(\)]{8,}$/;
+        const phoneRegex = /^\+?\d{7,15}$/;
         const cleanedPhone = phone.replace(/[\s\-\(\)]/g, '');
         return phoneRegex.test(cleanedPhone);
     }

@@ -43,7 +43,6 @@ class CVBuilderApp {
         
         // Buttons
         this.printBtn = document.getElementById('printCV');
-        this.downloadBtn = document.getElementById('downloadCV');
         this.resetBtn = document.getElementById('resetForm');
         this.clearDataBtn = document.getElementById('clearData');
         this.exportDataBtn = document.getElementById('exportData');
@@ -103,8 +102,7 @@ class CVBuilderApp {
                 e.preventDefault();
                 this.uploadArea.style.borderColor = '';
                 if (e.dataTransfer.files.length) {
-                    this.profilePicInput.files = e.dataTransfer.files;
-                    this.handleImageUpload(e);
+                    this.handleImageFile(e.dataTransfer.files[0]);
                 }
             });
             this.profilePicInput.addEventListener('change', (e) => this.handleImageUpload(e));
@@ -116,7 +114,6 @@ class CVBuilderApp {
         
         // Other buttons
         if (this.printBtn) this.printBtn.addEventListener('click', () => this.printCV());
-        if (this.downloadBtn) this.downloadBtn.addEventListener('click', () => this.downloadPDF());
         if (this.resetBtn) this.resetBtn.addEventListener('click', () => this.showConfirmModal(
             'Reset Form',
             'Are you sure you want to reset all data?',
@@ -279,7 +276,7 @@ class CVBuilderApp {
                 }
                 
                 if (input.name === 'phone' && value) {
-                    const phoneRegex = /^[\+]?[1-9][\d\s\-\(\)]{8,}$/;
+                    const phoneRegex = /^\+?\d{7,15}$/;
                     const cleanedPhone = value.replace(/[\s\-\(\)]/g, '');
                     if (!phoneRegex.test(cleanedPhone)) {
                         isValid = false;
@@ -385,7 +382,7 @@ class CVBuilderApp {
         
         if (this.nextBtn) {
             this.nextBtn.innerHTML = this.currentStep === this.totalSteps 
-                ? 'Submit CV <i class="fas fa-check"></i>' 
+                ? 'Finish <i class="fas fa-check"></i>' 
                 : 'Next Step <i class="fas fa-arrow-right"></i>';
         }
         
@@ -420,10 +417,15 @@ class CVBuilderApp {
     // DYNAMIC SECTIONS
     // ============================================
 
-    addEducationEntry() {
+    // Highest id + 1, so removing an entry never leads to a duplicate id
+    nextEntryId(selector) {
+        const ids = Array.from(document.querySelectorAll(selector), el => Number(el.dataset.entry) || 0);
+        return Math.max(0, ...ids) + 1;
+    }
+
+    addEducationEntry(notify = true) {
         const container = document.getElementById('educationEntries');
-        const entries = container.querySelectorAll('.education-entry');
-        const nextId = entries.length + 1;
+        const nextId = this.nextEntryId('.education-entry');
         
         const template = `
             <div class="education-entry" data-entry="${nextId}">
@@ -479,8 +481,11 @@ class CVBuilderApp {
         `;
         
         container.insertAdjacentHTML('beforeend', template);
-        this.saveData();
-        this.showToast('Education entry added', 'success');
+        if (notify) {
+            this.saveData();
+            this.showToast('Education entry added', 'success');
+        }
+        return nextId;
     }
 
     removeEducationEntry(id) {
@@ -496,10 +501,9 @@ class CVBuilderApp {
         }
     }
 
-    addExperienceEntry() {
+    addExperienceEntry(notify = true) {
         const container = document.getElementById('experienceContainer');
-        const entries = container.querySelectorAll('.experience-entry');
-        const nextId = entries.length + 1;
+        const nextId = this.nextEntryId('.experience-entry');
         
         const template = `
             <div class="experience-entry" data-entry="${nextId}">
@@ -565,8 +569,11 @@ class CVBuilderApp {
         `;
         
         container.insertAdjacentHTML('beforeend', template);
-        this.saveData();
-        this.showToast('Experience entry added', 'success');
+        if (notify) {
+            this.saveData();
+            this.showToast('Experience entry added', 'success');
+        }
+        return nextId;
     }
 
     removeExperienceEntry(id) {
@@ -630,13 +637,20 @@ class CVBuilderApp {
         
         if (existing) return;
         
-        // Create tag
+        // Create tag (textContent keeps typed text from being read as HTML)
         const tag = document.createElement('div');
         tag.className = 'tag';
-        tag.innerHTML = `
-            ${skill}
-            <i class="fas fa-times" onclick="this.parentElement.remove(); app.updateSkillsHiddenInput();"></i>
-        `;
+        const label = document.createElement('span');
+        label.textContent = skill;
+        const removeBtn = document.createElement('i');
+        removeBtn.className = 'fas fa-times';
+        removeBtn.addEventListener('click', () => {
+            tag.remove();
+            this.updateSkillsHiddenInput();
+            this.updateSkillCategories();
+            this.saveData();
+        });
+        tag.append(label, removeBtn);
         
         skillsTags.appendChild(tag);
         this.updateSkillsHiddenInput();
@@ -668,16 +682,23 @@ class CVBuilderApp {
         if (languageTags) languageTags.innerHTML = '';
         
         // Simple categorization (you'd expand this)
+        const addTag = (container, skill) => {
+            if (!container) return;
+            const tag = document.createElement('span');
+            tag.className = 'category-tag';
+            tag.textContent = skill;
+            container.appendChild(tag);
+        };
+        
         skills.forEach(skill => {
-            const tag = `<span class="category-tag">${skill}</span>`;
             if (skill.match(/(javascript|python|react|node|html|css|java|c\+\+|sql)/i)) {
-                if (technicalTags) technicalTags.innerHTML += tag;
+                addTag(technicalTags, skill);
             } else if (skill.match(/(communication|leadership|teamwork|problem.solving)/i)) {
-                if (softTags) softTags.innerHTML += tag;
+                addTag(softTags, skill);
             } else if (skill.match(/(english|spanish|french|german|chinese|japanese)/i)) {
-                if (languageTags) languageTags.innerHTML += tag;
+                addTag(languageTags, skill);
             } else {
-                if (technicalTags) technicalTags.innerHTML += tag;
+                addTag(technicalTags, skill);
             }
         });
     }
@@ -693,7 +714,11 @@ class CVBuilderApp {
     // ============================================
 
     handleImageUpload(event) {
-        const file = event.target.files[0];
+        this.handleImageFile(event.target.files[0]);
+        event.target.value = ''; // lets the same file be chosen again
+    }
+
+    handleImageFile(file) {
         if (!file) return;
         
         // Validate file
@@ -712,7 +737,7 @@ class CVBuilderApp {
             const imageData = e.target.result;
             
             // Update preview
-            this.imagePreview.innerHTML = `<img src="${imageData}" alt="Profile">`;
+            this.showProfileImage(imageData);
             
             // Save to storage manager - need to merge with existing data
             const existingData = this.storageManager.load() || {};
@@ -728,6 +753,13 @@ class CVBuilderApp {
             this.showToast('Error reading image file', 'error');
         };
         reader.readAsDataURL(file);
+    }
+
+    showProfileImage(src) {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'Profile';
+        this.imagePreview.replaceChildren(img);
     }
 
     // ============================================
@@ -812,6 +844,8 @@ class CVBuilderApp {
             };
         });
         
+        data.isFresher = this.isFresherCheckbox?.checked || false;
+        
         // Add skills
         data.skills = this.getSkillsArray();
         
@@ -872,21 +906,51 @@ class CVBuilderApp {
         
         // Restore profile picture
         if (saved.profilePic && this.imagePreview) {
-            this.imagePreview.innerHTML = `<img src="${saved.profilePic}" alt="Profile">`;
+            this.showProfileImage(saved.profilePic);
         }
+        
+        if (this.currentStep === this.totalSteps) this.updateCVPreview();
         
         this.showToast('Previous session restored', 'success');
     }
 
     restoreFormData(data) {
-        // Simplified restoration - in a real app, you'd populate each field
-        Object.keys(data).forEach(key => {
-            if (key !== 'currentStep' && key !== 'lastSaved' && key !== 'profilePic') {
-                const element = this.form.querySelector(`[name="${key}"]`);
-                if (element && data[key] !== undefined) {
-                    element.value = data[key];
-                }
-            }
+        ['fullName', 'email', 'phone', 'address', 'linkedin', 'portfolio'].forEach(key => {
+            const element = this.form.querySelector(`[name="${key}"]`);
+            if (element) element.value = data[key] || '';
+        });
+        
+        this.restoreEntries('education', data.education, () => this.addEducationEntry(false));
+        this.restoreEntries('experience', data.experience, () => this.addExperienceEntry(false));
+        
+        document.getElementById('skillsTags')?.replaceChildren();
+        this.updateSkillsHiddenInput();
+        (Array.isArray(data.skills) ? data.skills : []).forEach(skill => this.addSkill(String(skill)));
+        
+        if (this.isFresherCheckbox) {
+            this.isFresherCheckbox.checked = Boolean(data.isFresher);
+            this.toggleFresherState();
+        }
+    }
+
+    // Rebuilds the education or experience list from saved data
+    restoreEntries(group, saved, addEntry) {
+        const all = () => document.querySelectorAll(`.${group}-entry`);
+        const items = Object.values(saved || {});
+        
+        Array.from(all()).slice(Math.max(1, items.length)).forEach(el => el.remove());
+        while (all().length < items.length) addEntry();
+        
+        all().forEach((entry, index) => {
+            const item = items[index] || {};
+            const id = entry.dataset.entry;
+            entry.querySelectorAll('input, textarea').forEach(field => {
+                const key = field.name.match(/\[(\w+)\]$/)?.[1];
+                if (!key) return;
+                if (field.type === 'checkbox') field.checked = Boolean(item[key]);
+                else field.value = item[key] || '';
+            });
+            if (group === 'experience') this.toggleEndDate(id);
         });
     }
 
@@ -896,12 +960,8 @@ class CVBuilderApp {
 
     clearAllData() {
         this.storageManager.clear();
-        localStorage.removeItem('cvProfilePic');
         this.form.reset();
-        
-        // Clear skills
-        const skillsTags = document.getElementById('skillsTags');
-        if (skillsTags) skillsTags.innerHTML = '';
+        this.restoreFormData({});
         
         // Clear image preview
         if (this.imagePreview) this.imagePreview.innerHTML = '';
@@ -966,21 +1026,8 @@ class CVBuilderApp {
             }
         }
         
-        // Get final data
-        const formData = this.getFormData();
-        
-        // Show success
-        this.showToast('CV submitted successfully!', 'success');
-        
-        // Log data (in real app, send to server)
-        console.log('CV Data:', formData);
-        
-        // Ask to print
-        setTimeout(() => {
-            if (confirm('CV submitted! Would you like to print it?')) {
-                this.printCV();
-            }
-        }, 1000);
+        this.showToast('Your CV is ready', 'success');
+        this.printCV();
     }
 
     printCV() {
@@ -992,64 +1039,33 @@ class CVBuilderApp {
             data.profilePic = saved.profilePic;
         }
         
-        const printContent = this.cvPreviewGenerator.generatePrintableHTML(data);
         const printWindow = window.open('', '_blank');
-        printWindow.document.write(printContent);
-        printWindow.document.close();
-        printWindow.focus();
+        if (!printWindow) {
+            this.showToast('Please allow pop-ups for this site to print your CV', 'error');
+            return;
+        }
         
-        setTimeout(() => {
-            // Wait for images to load before printing
-            const images = printWindow.document.querySelectorAll('img');
-            if (images.length > 0) {
-                let loadedCount = 0;
-                images.forEach(img => {
-                    if (img.complete) {
-                        loadedCount++;
-                    } else {
-                        img.onload = () => {
-                            loadedCount++;
-                            if (loadedCount === images.length) {
-                                printWindow.print();
-                            }
-                        };
-                        img.onerror = () => {
-                            loadedCount++;
-                            if (loadedCount === images.length) {
-                                printWindow.print();
-                            }
-                        };
-                    }
-                });
-                if (loadedCount === images.length) {
-                    printWindow.print();
-                }
-            } else {
-                printWindow.print();
-            }
-            
-            // Close after printing (user can stop it)
-            setTimeout(() => printWindow.close(), 1000);
-        }, 500);
-    }
-
-    downloadPDF() {
-        this.showToast('PDF download feature requires additional setup', 'info');
-        // In a real app, you'd integrate a PDF library here
+        printWindow.document.write(this.cvPreviewGenerator.generatePrintableHTML(data));
+        printWindow.document.close();
+        printWindow.onafterprint = () => printWindow.close();
+        
+        // Wait for fonts and the photo, then open the print dialog.
+        // Choosing "Save as PDF" there gives a PDF with selectable text.
+        const ready = () => { printWindow.focus(); printWindow.print(); };
+        if (printWindow.document.readyState === 'complete') ready();
+        else printWindow.addEventListener('load', ready);
     }
 
     resetForm() {
+        this.storageManager.clear();
         this.form.reset();
+        this.restoreFormData({});
         this.currentStep = 1;
         this.updateUI();
         
         // Reset steps display
         this.steps.forEach(step => step.classList.remove('active'));
         this.getStepElement(1).classList.add('active');
-        
-        // Clear skills
-        const skillsTags = document.getElementById('skillsTags');
-        if (skillsTags) skillsTags.innerHTML = '';
         
         // Clear image
         if (this.imagePreview) this.imagePreview.innerHTML = '';

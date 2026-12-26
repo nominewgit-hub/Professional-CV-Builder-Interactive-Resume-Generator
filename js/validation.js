@@ -27,9 +27,9 @@ class FormValidator {
 
     validatePhone(value) {
         if (!value) return true; // Empty is okay if not required
-        const phoneRegex = /^[\+]?[1-9][\d\s\-\(\)]{8,}$/;
-        const cleanedPhone = value.replace(/[\s\-\(\)]/g, '');
-        return phoneRegex.test(cleanedPhone);
+        // Works for local (0300 1234567) and international (+92 300 1234567) numbers
+        const cleanedPhone = value.replace(/[\s\-().]/g, '');
+        return /^\+?\d{7,15}$/.test(cleanedPhone);
     }
 
     validateNumber(value) {
@@ -89,7 +89,7 @@ class FormValidator {
         const messages = {
             required: 'This field is required',
             email: 'Please enter a valid email address',
-            phone: 'Please enter a valid phone number (e.g., +1 234 567 8900)',
+            phone: 'Please enter a valid phone number (e.g., +92 300 1234567)',
             number: 'Please enter a valid number',
             minLength: `Minimum ${param} characters required`,
             maxLength: `Maximum ${param} characters allowed`,
@@ -115,13 +115,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         
         // Clear error on input
-        input.addEventListener('input', (e) => {
+        input.addEventListener('input', () => {
             clearFieldError(input);
-            
-            // Auto-format phone number
-            if (input.name === 'phone' && e.target.value) {
-                formatPhoneNumber(e.target);
-            }
         });
     });
     
@@ -148,21 +143,5 @@ document.addEventListener('DOMContentLoaded', () => {
             errorElement.textContent = '';
         }
         input.classList.remove('error');
-    }
-    
-    function formatPhoneNumber(input) {
-        let value = input.value.replace(/\D/g, '');
-        
-        if (value.length > 0) {
-            if (value.length <= 3) {
-                value = value;
-            } else if (value.length <= 6) {
-                value = `(${value.slice(0, 3)}) ${value.slice(3)}`;
-            } else {
-                value = `(${value.slice(0, 3)}) ${value.slice(3, 6)}-${value.slice(6, 10)}`;
-            }
-        }
-        
-        input.value = value;
     }
 });

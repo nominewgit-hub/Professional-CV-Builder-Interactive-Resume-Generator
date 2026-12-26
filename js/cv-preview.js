@@ -15,6 +15,62 @@ class CVPreviewGenerator {
     }
 
     // ============================================
+    // SAFETY HELPERS
+    // ============================================
+
+    // Everything typed into the form is escaped before it goes into HTML
+    static escapeHTML(value) {
+        return String(value).replace(/[&<>"']/g, (c) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+
+    static safeURL(value) {
+        try {
+            const url = new URL(String(value).trim());
+            return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+        } catch {
+            return '';
+        }
+    }
+
+    // Returns an escaped copy with empty entries removed
+    prepareData(raw) {
+        const esc = CVPreviewGenerator.escapeHTML;
+        const escapeAll = (obj) => Object.fromEntries(
+            Object.entries(obj).map(([k, val]) => [k, typeof val === 'string' ? esc(val.trim()) : val])
+        );
+        const entries = (group, required) => Object.values(group || {})
+            .filter((entry) => entry && required.some((key) => (entry[key] || '').trim()))
+            .map(escapeAll);
+
+        const { education, experience, skills, profilePic, linkedin, portfolio, ...text } = raw || {};
+        return {
+            ...escapeAll(text),
+            linkedin: esc(CVPreviewGenerator.safeURL(linkedin)),
+            portfolio: esc(CVPreviewGenerator.safeURL(portfolio)),
+            profilePic: /^data:image\/[a-z+.-]+;base64,[a-z0-9+/=]+$/i.test(profilePic || '') ? profilePic : '',
+            education: entries(education, ['degree', 'institution']),
+            experience: entries(experience, ['title', 'company']),
+            skills: (Array.isArray(skills) ? skills : []).map(esc)
+        };
+    }
+
+    // "2026-01" -> "Jan 2026"
+    formatMonth(value) {
+        const [, year, month] = /^(\d{4})-(\d{2})$/.exec(value || '') || [];
+        return year ? `${new Date(year, month - 1).toLocaleString('en', { month: 'short' })} ${year}` : '';
+    }
+
+    // Line under the name: latest job title, otherwise the first degree
+    getHeadline(data) {
+        const jobs = [...data.experience].sort((a, b) =>
+            (b.current ? 1 : 0) - (a.current ? 1 : 0) ||
+            (b.startDate || '').localeCompare(a.startDate || ''));
+        return jobs[0]?.title || data.education[0]?.degree || '';
+    }
+
+    // ============================================
     // TEMPLATE GENERATORS
     // ============================================
 
@@ -27,7 +83,7 @@ class CVPreviewGenerator {
                         <!-- Left: Personal Info -->
                         <div class="header-info">
                             <h1 class="cv-name">${data.fullName || 'Your Name'}</h1>
-                            <h2 class="cv-title">${data.address ? data.address.split(',')[0] : 'Professional'}</h2>
+                            <h2 class="cv-title">${this.getHeadline(data)}</h2>
                             
                             <div class="contact-info">
                                 ${data.email ? `
@@ -161,7 +217,7 @@ class CVPreviewGenerator {
                     <div class="creative-main">
                         <header class="creative-header">
                             <h1>${data.fullName || 'Your Name'}</h1>
-                            <h2>${data.address ? data.address.split(',')[0] : 'Professional'}</h2>
+                            <h2>${this.getHeadline(data)}</h2>
                         </header>
                         
                         ${this.generateSummarySection(data)}
@@ -202,12 +258,15 @@ class CVPreviewGenerator {
                     <h4>${exp.title || ''}</h4>
                     <span class="company">${exp.company || ''}</span>
                     <span class="duration">
-                        ${exp.startDate || ''} - ${exp.current ? 'Present' : exp.endDate || ''}
+                        ${[this.formatMonth(exp.startDate), exp.current ? 'Present' : this.formatMonth(exp.endDate)].filter(Boolean).join(' – ')}
                     </span>
                 </div>
                 ${exp.description ? `
                     <div class="experience-description">
-                        ${exp.description.split('\n').map(line => `<p>${line}</p>`).join('')}
+                        ${exp.description.split('\n')
+                            .map(line => line.replace(/^\s*[•*-]\s*/, '').trim()) // the stylesheet adds the bullet
+                            .filter(Boolean)
+                            .map(line => `<p>${line}</p>`).join('')}
                     </div>
                 ` : ''}
             </div>
@@ -286,6 +345,7 @@ class CVPreviewGenerator {
     generatePreview(data, template = 'modern') {
         this.cvData = data;
         this.currentTemplate = template;
+        data = this.prepareData(data);
         
         if (!this.templates[template]) {
             template = 'modern';
@@ -303,46 +363,20 @@ class CVPreviewGenerator {
         return this.generateModernTemplate(data);
     }
 
-    downloadAsPDF(data, filename = 'cv.pdf') {
-        // This would integrate with a PDF generation library
-        // For now, we'll show a message
-        alert('PDF download would be implemented with a library like jsPDF or html2pdf.js');
-        
-        // Example implementation concept:
-        // 1. Generate HTML from template
-        // 2. Convert HTML to PDF using jsPDF
-        // 3. Save the PDF
-    }
-
-    printCV() {
-        const printWindow = window.open('', '_blank');
-        const printContent = this.generatePrintableHTML();
-        
-        printWindow.document.write(printContent);
-        printWindow.document.close();
-        printWindow.focus();
-        
-        setTimeout(() => {
-            printWindow.print();
-            printWindow.close();
-        }, 500);
-    }
-
-    generatePrintableHTML() {
-        return `
-            <!DOCTYPE html>
+    generatePrintableHTML(data = this.cvData) {
+        return `<!DOCTYPE html>
             <html>
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>CV - ${this.cvData?.fullName || 'Professional CV'}</title>
+                <title>CV - ${CVPreviewGenerator.escapeHTML(data?.fullName || 'Professional CV')}</title>
                 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
                 <style>
                     ${this.getPrintStyles()}
                 </style>
             </head>
             <body>
-                ${this.generatePreview(this.cvData, this.currentTemplate)}
+                ${this.generatePreview(data, this.currentTemplate)}
             </body>
             </html>
         `;
@@ -357,8 +391,6 @@ class CVPreviewGenerator {
             }
             
             html, body {
-                width: 210mm;
-                height: 297mm;
                 margin: 0;
                 padding: 0;
             }
@@ -383,11 +415,8 @@ class CVPreviewGenerator {
                 }
                 
                 html, body {
-                    width: 210mm;
-                    height: 297mm;
                     margin: 0;
-                    padding: 15mm;
-                    page-break-after: avoid;
+                    padding: 0;
                 }
                 
                 .cv-template {
@@ -732,52 +761,3 @@ class CVPreviewGenerator {
 // ============================================
 
 window.cvPreviewGenerator = new CVPreviewGenerator();
-
-// Auto-update preview when form changes
-document.addEventListener('DOMContentLoaded', () => {
-    const form = document.getElementById('cvForm');
-    
-    if (form) {
-        // Debounced update function
-        let updateTimeout;
-        const updatePreview = () => {
-            clearTimeout(updateTimeout);
-            updateTimeout = setTimeout(() => {
-                const formData = new FormData(form);
-                const data = {};
-                formData.forEach((value, key) => {
-                    // Handle nested data
-                    if (key.includes('[')) {
-                        const keys = key.replace(/\[(\d+)\]/g, '.$1').split('.');
-                        let current = data;
-                        keys.forEach((k, i) => {
-                            if (i === keys.length - 1) {
-                                current[k] = value;
-                            } else {
-                                if (!current[k]) {
-                                    current[k] = isNaN(keys[i + 1]) ? {} : [];
-                                }
-                                current = current[k];
-                            }
-                        });
-                    } else {
-                        data[key] = value;
-                    }
-                });
-                
-                // Update preview if on preview step
-                const currentStep = document.querySelector('.form-step.active');
-                if (currentStep && currentStep.dataset.step === '5') {
-                    const preview = document.getElementById('cvPreview');
-                    if (preview) {
-                        preview.innerHTML = window.cvPreviewGenerator.generatePreview(data);
-                    }
-                }
-            }, 500);
-        };
-        
-        // Listen to form changes
-        form.addEventListener('input', updatePreview);
-        form.addEventListener('change', updatePreview);
-    }
-});
